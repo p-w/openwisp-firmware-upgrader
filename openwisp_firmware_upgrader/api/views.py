@@ -2,6 +2,7 @@ import logging
 
 import swapper
 from django.core.exceptions import ValidationError
+from django.db.models import Q
 from django.http import Http404
 from django.utils.translation import gettext_lazy as _
 from django_filters.rest_framework import DjangoFilterBackend, FilterSet
@@ -9,6 +10,7 @@ from drf_yasg import openapi
 from drf_yasg.utils import swagger_auto_schema
 from rest_framework import filters, generics, serializers, status
 from rest_framework.exceptions import NotFound, PermissionDenied
+from rest_framework.permissions import SAFE_METHODS
 from rest_framework.request import clone_request
 from rest_framework.response import Response
 from rest_framework.utils.serializer_helpers import ReturnDict
@@ -257,7 +259,14 @@ class FirmwareImageMixin(ProtectedAPIMixin):
     parent = None
 
     def get_parent_queryset(self):
-        return Build.objects.filter(pk=self.kwargs["build_pk"])
+        qs = Build.objects.filter(pk=self.kwargs["build_pk"])
+        user = self.request.user
+        if user.is_authenticated and not user.is_superuser:
+            conditions = Q(category__organization__in=user.organizations_managed)
+            if self.request.method in SAFE_METHODS:
+                conditions |= Q(category__organization__isnull=True)
+            qs = qs.filter(conditions)
+        return qs
 
     def assert_parent_exists(self):
         try:
